@@ -1,4 +1,4 @@
-# StudyFlow Desktop — Ultimate Edition
+# StudyFlow 2.0
 
 StudyFlow is a static, installable study planner. It includes a desktop dashboard, month/week/day calendar, task and event filters, subject notes, focus sessions, and analytics. The original warrior artwork, icons, and 14 scheduled activities from November 24 to December 2, 2026 are included.
 
@@ -24,3 +24,9 @@ In **Add activity**, select **Task**. Choose **Weekly or every day**, select wee
 The top of the dashboard shows the current and next timed activity using your device's local clock. Set start and end times by typing them or choosing Set on clock. Drag the hand to the hour, then to the minute, choose AM or PM, and select Set time. An end at or before the start falls on the following day. Leave both times empty for an anytime activity. Older activities use their saved duration or the original 30-minute default. If activities overlap, the most recently started one is featured and the overlap count is shown. The green Now line marks your position in today's plan.
 
 Timed activities have an optional in-app reminder. For system notifications, use **Profile → Enable device notifications** and allow notifications in your browser. Keep StudyFlow running and your device awake. Browser suspension can delay or skip a reminder. This GitHub Pages package does not schedule notifications after the app closes.
+
+## StudyFlow 2.0 development branch
+
+The command center supports tomorrow, unscheduled work, subject/group/priority/original-date filters, selection, reviewed bulk moves, free-slot suggestions, history and undo. Dashboard widgets and Google connections are in Profile. Analytics distinguishes completed task estimates from focus sessions. Use N to create an activity and / to search outside a form.
+
+Use the checked-out source for this version. The historical ZIP above predates 2.0. See [configuration, migration, deployment and rollback](docs/SETUP.md) and [verification and limitations](docs/QA.md).

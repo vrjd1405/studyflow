@@ -1,7 +1,7 @@
 let calendarToken, calendarAccount, calendarExpiry=0, calendarMessage='Disconnected', calendarBusy=false, importList=[];
 const calendarEndpoint='https://www.googleapis.com/calendar/v3/calendars/primary/events';
 function calendarPanel(){
- return `<section class="card"><h2>Google Calendar</h2><p role="status" id="calendar-status">${esc(calendarMessage)}</p>${!cloudConfig.googleClientId?'Configure a Google OAuth web client to connect.':calendarToken?`<div class="sf-controls"><button class="primary" onclick="calendarRun(syncCalendar)">Sync exports</button><button class="secondary" onclick="calendarRun(listImports)">Choose events to import</button><button class="secondary" onclick="calendarDisconnect()">Disconnect</button></div><label><input type="checkbox" ${db.calendarTasksOnly?'checked':''} onchange="db.calendarTasksOnly=this.checked;save()"> Export tasks only</label><div id="calendar-import"></div>`:'<button class="primary" onclick="calendarRun(connectCalendar)">Connect Calendar</button>'}</section>`;
+ return `<section class="card"><h2>Google Calendar</h2><p role="status" id="calendar-status">${esc(calendarMessage)}</p>${!cloudConfig.googleClientId?'Configure a Google OAuth web client to connect.':calendarToken?`<div class="sf-controls"><button class="primary" onclick="calendarRun(syncCalendar)">Sync exports</button><button class="secondary" onclick="calendarRun(listImports)">Choose events to import</button><button class="secondary" onclick="calendarRun(reviewLinkedEvents)">Review imported updates</button><button class="secondary" onclick="calendarDisconnect()">Disconnect</button></div><label><input type="checkbox" ${db.calendarTasksOnly?'checked':''} onchange="db.calendarTasksOnly=this.checked;save()"> Export tasks only</label><div id="calendar-import"></div>`:'<button class="primary" onclick="calendarRun(connectCalendar)">Connect Calendar</button>'}</section>`;
 }
 function calendarStatus(s){calendarMessage=s;const n=$('#calendar-status');if(n)n.textContent=s}
 async function calendarRun(fn){if(calendarBusy)return;calendarBusy=true;try{await fn()}catch(e){calendarStatus(e.message)}finally{calendarBusy=false}}
@@ -56,10 +56,37 @@ async function listImports(){
 function applyImports(){
  const ids=[...document.querySelectorAll('#calendar-import input:checked')].map(n=>Number(n.value));
  if(!ids.length)return calendarStatus('Choose events first');
- for(const i of ids){
-  const e=importList[i],key=calendarAccount+'/'+e.id,start=e.start.dateTime&&new Date(e.start.dateTime);
-  const date=start?[start.getFullYear(),String(start.getMonth()+1).padStart(2,'0'),String(start.getDate()).padStart(2,'0')].join('-'):e.start.date;
-  const item={title:e.summary||'Busy',date,time:start?clockValue(start.getHours()*60+start.getMinutes()):'',duration:start?(Date.parse(e.end.dateTime)-start)/60000:(Date.parse(e.end.date)-Date.parse(date))/60000,googleSource:key};
-  const old=db.items.find(x=>x.googleSource===key);if(old){recordMove(old,item);Object.assign(old,item)}else db.items.push({...item,id:uid(),type:'event',categoryId:db.categories[0]?.id||'',done:false});
- }save();calendarStatus('Imported '+ids.length+' events');render();
+ for(const i of ids)upsertCalendarEvent(importList[i]);
+ save();calendarStatus('Imported '+ids.length+' events');render();
 }
+let importReview=[];
+async function reviewLinkedEvents(){
+ importReview=[];
+ const items=db.items.filter(x=>x.googleSource?.startsWith(calendarAccount+'/'));
+ for(const item of items){
+  let event;
+  try{event=await calendarRequest('/'+encodeURIComponent(item.googleSource.slice(calendarAccount.length+1)))}
+  catch(e){if(![404,410].includes(e.status))throw e}
+  if(!event||event.status==='cancelled')importReview.push({item,deleted:true});
+  else if(event.etag!==item.googleEtag)importReview.push({item,event});
+ }
+ const panel=$('#calendar-import');if(!panel)return;
+ panel.innerHTML='<h3>Review linked calendar changes</h3>'+importReview.map(({item,deleted,event},i)=>`<label style="display:block"><input type="checkbox" value="${i}"> ${esc(item.title)} · ${deleted?'Remove cancelled event':esc((event.summary||'Busy')+' · '+(event.start.dateTime||event.start.date))}</label>`).join('')+(importReview.length?'<button class="secondary" onclick="applyLinkedEvents()">Apply selected changes</button>':'Linked events are up to date.');
+}
+function applyLinkedEvents(){
+ const selected=[...document.querySelectorAll('#calendar-import input:checked')].map(n=>importReview[Number(n.value)]);
+ if(!selected.length)return calendarStatus('Choose changes first');
+ localStorage.setItem(KEY+'-before-calendar',JSON.stringify(db));
+ for(const {item,event,deleted} of selected){
+  if(deleted)db.items=db.items.filter(x=>x.id!==item.id);
+  else upsertCalendarEvent(event);
+ }
+ save();calendarStatus('Updated '+selected.length+' linked events');render();
+}
+
+function upsertCalendarEvent(e){
+  const key=calendarAccount+'/'+e.id,start=e.start.dateTime&&new Date(e.start.dateTime);
+  const date=start?[start.getFullYear(),String(start.getMonth()+1).padStart(2,'0'),String(start.getDate()).padStart(2,'0')].join('-'):e.start.date;
+  const item={title:e.summary||'Busy',date,time:start?clockValue(start.getHours()*60+start.getMinutes()):'',duration:start?(Date.parse(e.end.dateTime)-start)/60000:(Date.parse(e.end.date)-Date.parse(date))/60000,googleSource:key,googleEtag:e.etag};
+  const old=db.items.find(x=>x.googleSource===key);if(old){recordMove(old,item);Object.assign(old,item)}else db.items.push({...item,id:uid(),type:'event',categoryId:db.categories[0]?.id||'',done:false});
+ }

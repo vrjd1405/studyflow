@@ -56,6 +56,8 @@ function savePlannerItem(e){
     if(!entry.date && (entry.time || ['weekly','dates'].includes(mode)))throw Error('Choose a date for timed or repeating activities');
     dates=occurrenceDates(entry.date,mode,data.get('until'),data.getAll('weekday').map(Number),[...data.getAll('extraDate'),form.querySelector('.date-add input')?.value]);
   }catch(error){return toast(error.message)}
+  const conflict=dates.some(date=>db.items.some(x=>x.id!==previous?.id&&((x.date===date&&x.title===entry.title&&x.time===entry.time)||(entry.time&&(x.time||x.type==='event')&&overlaps({...entry,date},x)))));
+  if(conflict&&!confirm('A matching activity or time overlap exists. Save this schedule anyway?'))return;
   const seriesId=mode==='dates'||mode==='weekly'?uid():previous?.seriesId;
   dates.forEach((date,i)=>{
     const item={...entry,date};

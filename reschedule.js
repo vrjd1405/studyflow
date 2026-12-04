@@ -18,7 +18,7 @@ function batchPreview(auto){
   db.studyHours={start,end};save();
   previewMoves(tasks().filter(x=>batchIds.has(x.id)&&!x.done),date,auto);
 }
-function bounds(x){const start=Date.parse(x.date+'T'+(x.time||'00:00'));return [start,start+(x.time?(Number(x.duration)||30):1440)*60000]}
+function bounds(x){const start=Date.parse(x.date+'T'+(x.time||'00:00'));return [start,start+(x.time?(Number(x.duration)||30):Math.max(1440,Number(x.duration)||0))*60000]}
 function overlaps(a,b,gap=0){const [s,e]=bounds(a),[t,u]=bounds(b);return s<u+gap*60000&&t<e+gap*60000}
 function previewMoves(items,date,auto){
   const panel=$('#proposal');pendingMoves=[];
