@@ -28,6 +28,7 @@ Install Python Playwright and Chromium. Start a local server following SETUP.md.
 python tests/browser.py
 python tests/integration-fixtures.py
 python tests/upgrade.py
+python tests/scheduler.py
 ```
 
-The upgrade test starts its own loopback server. All three tests use isolated browser profiles and synthetic data. The dashboard captures are [desktop](desktop.jpg) and [mobile](mobile.jpg).
+The upgrade test starts its own loopback server. All four tests use isolated browser profiles and synthetic data. The dashboard captures are [desktop](desktop.jpg) and [mobile](mobile.jpg).
