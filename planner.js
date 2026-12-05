@@ -44,7 +44,7 @@ function savePlannerItem(e){
   const form=e.target, data=new FormData(form);
   const entry={type:state.itemType};
   for(const key of ['title','categoryId','date','time','priority','notes'])entry[key]=String(data.get(key)||'').trim();
-  if(!entry.title||!entry.date||!entry.categoryId)return toast('Complete the title, date and subject');
+  if(!entry.title||!entry.categoryId||(entry.type==='event'&&!entry.date))return toast('Complete the title, date and subject');
   entry.endTime=String(data.get('endTime')||'');
   if(Boolean(entry.time)!==Boolean(entry.endTime))return toast('Enter both start and end times, or leave both empty for an anytime activity');
   entry.duration=entry.time?(clockMinutes(entry.endTime)-clockMinutes(entry.time)+1440)%1440||1440:30;
@@ -53,13 +53,16 @@ function savePlannerItem(e){
   const mode=entry.type==='task'&&!previous?.seriesId?data.get('repeatMode'):'once';
   let dates;
   try{
+    if(!entry.date && (entry.time || ['weekly','dates'].includes(mode)))throw Error('Choose a date for timed or repeating activities');
     dates=occurrenceDates(entry.date,mode,data.get('until'),data.getAll('weekday').map(Number),[...data.getAll('extraDate'),form.querySelector('.date-add input')?.value]);
   }catch(error){return toast(error.message)}
+  const conflict=dates.some(date=>db.items.some(x=>x.id!==previous?.id&&((x.date===date&&x.title===entry.title&&x.time===entry.time)||(entry.time&&(x.time||x.type==='event')&&overlaps({...entry,date},x)))));
+  if(conflict&&!confirm('A matching activity or time overlap exists. Save this schedule anyway?'))return;
   const seriesId=mode==='dates'||mode==='weekly'?uid():previous?.seriesId;
   dates.forEach((date,i)=>{
     const item={...entry,date};
     if(seriesId)item.seriesId=seriesId;
-    if(i===0&&previous)Object.assign(previous,item);
+    if(i===0&&previous){recordMove(previous,item);Object.assign(previous,item);}
     else db.items.push({...item,id:uid(),done:false});
   });
   save();closeModal();render();toast(dates.length===1?'Activity saved':dates.length+' occurrences scheduled');
