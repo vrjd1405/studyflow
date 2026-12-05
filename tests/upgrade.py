@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory() as folder,sync_playwright() as pw:
     assert p.evaluate('db.notes')==fixture['notes']
     p.evaluate('navigator.serviceWorker.ready')
     p.evaluate("async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update()}")
-    assert p.evaluate("async()=>(await caches.keys()).some(k=>k.includes('ultimate-v5'))")
+    assert p.evaluate("async()=>(await caches.keys()).some(k=>k.includes('ultimate-v6'))")
     p.reload()
     assert p.evaluate('db.items')==fixture['items']
     print('PASS both baseline navigation sets, same-origin upgrade, legacy date and completion preservation, original notes, active offline cache')

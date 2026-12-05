@@ -21,6 +21,6 @@ window.sfResetFilters=function(){filter={subject:'',priority:'All',search:'',sec
 window.sfMove=function(id,days){var x=db.items.find(function(t){return t.id===id&&t.type==='task'&&!t.done});if(!x)return;var next=plusDays(localToday(),days);if(x.date===next)return;previewMoves([x],next,false)};
 if(!destinations.some(function(a){return a[0]==='taskcenter'}))destinations.splice(3,0,['taskcenter','Unfinished Tasks','subjects']);
 var originalRender=window.render;
-window.render=function(){if(state.screen==='taskcenter'){app.innerHTML='<div class="shell">'+sidebar()+'<div class="workspace">'+page()+'</div>'+nav()+'</div>';if(state.modal)renderModal()}else{originalRender();if(state.screen==='home'){var h=document.querySelector('.hero-copy');if(h&&!h.querySelector('.tc-home-shortcut')){var b=document.createElement('button');b.className='secondary tc-home-shortcut';b.textContent='☑ Organize unfinished tasks';b.onclick=function(){go('taskcenter')};h.appendChild(b)}}}};
+window.render=function(){if(state.screen==='taskcenter'){app.innerHTML='<div class="shell">'+sidebar()+'<div class="workspace">'+page()+'</div>'+nav()+'</div>';if(state.modal)renderModal()}else{originalRender();if(state.screen==='home'){var h=document.querySelector('.hero-copy');if(h&&!h.querySelector('.tc-home-shortcut')){var b=document.createElement('button');b.className='secondary tc-home-shortcut';b.textContent='Unfinished tasks →';b.onclick=function(){go('taskcenter')};h.appendChild(b)}}}};
 render();
 })();
