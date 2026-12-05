@@ -101,9 +101,34 @@ function todayTimeline(now=new Date()){
   }).join('');
   return rows+(inserted?'':marker)+(anytime.length?'<h3 class="list-date">Anytime</h3>'+anytime.map(taskrow).join(''):'');
 }
-async function enableAlerts(){
-  if(!('Notification' in window))return toast('This browser supports in-app reminders only');
-  try{const permission=await Notification.requestPermission();toast(permission==='granted'?'Device notifications enabled':'In-app reminders are active')}catch{toast('Device notifications unavailable')}
+const deviceReminderKey='studyflow-device-alerts';
+function openReminders(){
+ const origin=document.activeElement;
+ const dialog=document.createElement('dialog');dialog.className='reminders-dialog';
+ dialog.setAttribute('aria-labelledby','reminder-heading');
+ const paint=()=>{
+  const permission=window.Notification?.permission;
+  const active=permission==='granted'&&localStorage.getItem(deviceReminderKey)!=='off';
+  const blocked=permission==='denied';
+  dialog.innerHTML=`<div class="sectionhead"><h2 id="reminder-heading">Notifications</h2><button class="iconbtn" aria-label="Close settings">×</button></div><strong>Activity reminders</strong><p>Keep StudyFlow open for reminders when a timed activity starts.</p><div class="reminder-status" role="status">${active?'Device notifications are on':blocked?'Notifications are blocked in browser site settings':permission?'Device notifications are off':'This browser supports in-app reminders only'}</div>${permission&&!blocked?`<button class="primary" data-enable>${active?'Turn off device notifications':'Enable notifications'}</button>`:''}${active?'<button class="secondary" data-test>Send test notification</button>':''}`;
+  dialog.querySelector('.iconbtn').onclick=()=>dialog.close();
+  const action=dialog.querySelector('[data-enable]');
+  if(action)action.onclick=async()=>{
+   try{
+    if(active)localStorage.setItem(deviceReminderKey,'off');
+    else if(permission==='granted'||await Notification.requestPermission()==='granted')localStorage.setItem(deviceReminderKey,'on');
+    paint();dialog.querySelector('[data-enable]')?.focus();
+   }catch{dialog.querySelector('[role=status]').textContent='Permission request unavailable. Check browser site settings.'}
+  };
+  const test=dialog.querySelector('[data-test]');
+  if(test)test.onclick=async()=>{
+   try{const reg=await navigator.serviceWorker?.getRegistration();if(!reg?.active)throw Error();
+   await reg.showNotification('StudyFlow reminders',{body:'Your test reminder is ready.',icon:'./icons/icon-192.png',tag:'studyflow-test'});dialog.querySelector('[role=status]').textContent='Test notification sent.'}
+   catch{dialog.querySelector('[role=status]').textContent='Test unavailable. Reload online and check device notification settings.'}
+  };
+ };
+ dialog.addEventListener('close',()=>{dialog.remove();origin?.focus()},{once:true});
+ document.body.append(dialog);paint();dialog.showModal();
 }
 function dueReminder(x,now){
   const age=now-startTime(x);
@@ -120,7 +145,7 @@ async function remind(now){
     const panel=document.createElement('section');panel.className='due-alert';
     panel.innerHTML=`<div class="live-label"><i class="green-dot"></i> Due now · ${fmtTime(x.time)}</div><strong>${esc(x.title)}</strong><div class="sub">${esc(cat(x.categoryId).name)}</div><button class="secondary">Dismiss</button>`;
     panel.querySelector('button').onclick=()=>panel.remove();tray.append(panel);
-    if('Notification' in window&&Notification.permission==='granted'){
+    if('Notification' in window&&Notification.permission==='granted'&&localStorage.getItem(deviceReminderKey)!=='off'){
       try{
         const reg=await navigator.serviceWorker?.getRegistration();
         if(reg)await reg.showNotification(x.title,{body:fmtTime(x.time)+' · '+cat(x.categoryId).name,icon:'./icons/icon-192.png',tag:key});
