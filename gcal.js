@@ -1,7 +1,7 @@
 let calendarToken, calendarAccount, calendarExpiry=0, calendarMessage='Disconnected', calendarBusy=false, importList=[];
 const calendarEndpoint='https://www.googleapis.com/calendar/v3/calendars/primary/events';
 function calendarPanel(){
- return `<section class="card"><h2>Google Calendar</h2><p role="status" id="calendar-status">${esc(calendarMessage)}</p>${!cloudConfig.googleClientId?'Configure a Google OAuth web client to connect.':calendarToken?`<div class="sf-controls"><button class="primary" onclick="calendarRun(syncCalendar)">Sync exports</button><button class="secondary" onclick="calendarRun(listImports)">Choose events to import</button><button class="secondary" onclick="calendarRun(reviewLinkedEvents)">Review imported updates</button><button class="secondary" onclick="calendarDisconnect()">Disconnect</button></div><label><input type="checkbox" ${db.calendarTasksOnly?'checked':''} onchange="db.calendarTasksOnly=this.checked;save()"> Export tasks only</label><div id="calendar-import"></div>`:'<button class="primary" onclick="calendarRun(connectCalendar)">Connect Calendar</button>'}</section>`;
+ return `<section class="card"><h2>Google Calendar</h2><p role="status" id="calendar-status">${esc(calendarMessage)}</p>${!cloudConfig.googleClientId?'Configure a Google OAuth web client to connect.':calendarToken?`<div class="sf-controls"><button class="primary" onclick="calendarRun(syncCalendar)">Sync exports</button><button class="secondary" onclick="calendarRun(listImports)">Choose events to import</button><button class="secondary" onclick="calendarRun(reviewLinkedEvents)">Review imported updates</button><button class="secondary" onclick="calendarRun(deleteOldCalendarExports)">Delete old exports</button><button class="secondary" onclick="calendarDisconnect()">Disconnect</button></div><label><input type="checkbox" ${db.calendarTasksOnly?'checked':''} onchange="db.calendarTasksOnly=this.checked;save()"> Export tasks only</label><div id="calendar-import"></div>`:'<button class="primary" onclick="calendarRun(connectCalendar)">Connect Calendar</button>'}</section>`;
 }
 function calendarStatus(s){calendarMessage=s;const n=$('#calendar-status');if(n)n.textContent=s}
 async function calendarRun(fn){if(calendarBusy)return;calendarBusy=true;try{await fn()}catch(e){calendarStatus(e.message)}finally{calendarBusy=false}}
@@ -26,10 +26,10 @@ function eventBody(x){
  return {summary:x.title,description:x.notes||'',colorId:String(1+Math.max(0,db.categories.findIndex(c=>c.id===x.categoryId))%11),start:start?{dateTime:start.toISOString()}:{date:x.date},end:start?{dateTime:new Date(+start+(Number(x.duration)||30)*60000).toISOString()}:{date:dateOffset(x.date,1)}};
 }
 function calendarLinks(){db.calendarLinks??={};return db.calendarLinks[calendarAccount]??={}}
-async function syncCalendar(){
+async function syncCalendar(auto=false){
  const links=calendarLinks(),list=db.items.filter(x=>x.date&&!x.googleSource&&(!db.calendarTasksOnly||x.type==='task'));
  const deleted=Object.keys(links).filter(id=>!db.items.some(x=>x.id===id));
- if(!confirm('Review export: '+list.length+' eligible activities, '+deleted.length+' previously exported events to delete. Continue?'))return;
+ if(!auto&&!confirm('Review export: '+list.length+' eligible activities. No events will be deleted. Continue?'))return;
  let count=0;
  for(const x of list){
   const body=eventBody(x),signature=JSON.stringify(body),old=links[x.id];if(old?.signature===signature)continue;
@@ -43,7 +43,7 @@ async function syncCalendar(){
   }
   links[x.id]={id:event.id,etag:event.etag,signature};save();count++;
  }
- for(const id of deleted){try{await calendarRequest('/'+links[id].id,'DELETE',null,links[id].etag)}catch(e){if(![404,410].includes(e.status))throw e}delete links[id];save();count++}
+ // Orphaned exports are retained until explicitly removed.
  calendarStatus('Export finished · '+count+' changes');
 }
 async function listImports(){
@@ -89,4 +89,22 @@ function upsertCalendarEvent(e){
   const date=start?[start.getFullYear(),String(start.getMonth()+1).padStart(2,'0'),String(start.getDate()).padStart(2,'0')].join('-'):e.start.date;
   const item={title:e.summary||'Busy',date,time:start?clockValue(start.getHours()*60+start.getMinutes()):'',duration:start?(Date.parse(e.end.dateTime)-start)/60000:(Date.parse(e.end.date)-Date.parse(date))/60000,googleSource:key,googleEtag:e.etag};
   const old=db.items.find(x=>x.googleSource===key);if(old){recordMove(old,item);Object.assign(old,item)}else db.items.push({...item,id:uid(),type:'event',categoryId:db.categories[0]?.id||'',done:false});
+ }
+
+ async function deleteOldCalendarExports(){
+  const links=calendarLinks(), ids=Object.keys(links).filter(id=>!db.items.some(x=>x.id===id)), previews=[];
+  if(!ids.length){calendarStatus('No old exports to delete.');return;}
+  for(const id of ids){
+   if(ids.length>10)ids.length=10;
+   const link=links[id], event=await calendarRequest('/'+encodeURIComponent(link.id));
+   if(!link.etag||event.etag!==link.etag||event.status==='cancelled')throw Error('An export changed in Calendar. Review it there before deleting.');
+   previews.push({id,link,event});
+  }
+  if(!confirm('Delete these old StudyFlow exports from the primary calendar?\n\n'+previews.map(p=>(p.event.summary||'(untitled)')+' - '+(p.event.start?.dateTime||p.event.start?.date||'')).join('\n')))return;
+  for(const {id,link} of previews){
+   if(db.items.some(x=>x.id===id)||links[id]!==link)throw Error('Workspace changed. Review again.');
+   await calendarRequest('/'+encodeURIComponent(link.id),'DELETE',undefined,link.etag);
+   delete links[id];save();
+  }
+  calendarStatus('Deleted '+previews.length+' old exports.');
  }
