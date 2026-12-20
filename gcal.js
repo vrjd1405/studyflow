@@ -4,7 +4,7 @@ function calendarPanel(){
  return `<section class="card"><h2>Google Calendar</h2><p role="status" id="calendar-status">${esc(calendarMessage)}</p>${!cloudConfig.googleClientId?'Configure a Google OAuth web client to connect.':calendarToken?`<div class="sf-controls"><button class="primary" onclick="calendarRun(syncCalendar)">Sync exports</button><button class="secondary" onclick="calendarRun(listImports)">Choose events to import</button><button class="secondary" onclick="calendarRun(reviewLinkedEvents)">Review imported updates</button><button class="secondary" onclick="calendarRun(deleteOldCalendarExports)">Delete old exports</button><button class="secondary" onclick="calendarDisconnect()">Disconnect</button></div><label><input type="checkbox" ${db.calendarTasksOnly?'checked':''} onchange="db.calendarTasksOnly=this.checked;save()"> Export tasks only</label><div id="calendar-import"></div>`:'<button class="primary" onclick="calendarRun(connectCalendar)">Connect Calendar</button>'}</section>`;
 }
 function calendarStatus(s){calendarMessage=s;const n=$('#calendar-status');if(n)n.textContent=s}
-async function calendarRun(fn){if(calendarBusy)return;calendarBusy=true;try{await fn()}catch(e){calendarStatus(e.message)}finally{calendarBusy=false}}
+async function calendarRun(fn){if(calendarBusy)return;if(typeof cloudBusy!=='undefined'&&cloudBusy)return calendarStatus('Device sync in progress. Try again.');calendarBusy=true;try{await fn()}catch(e){calendarStatus(e.message)}finally{calendarBusy=false}}
 function calendarDisconnect(){calendarToken=null;calendarAccount=null;importList=[];calendarStatus('Disconnected');render()}
 async function connectCalendar(){
  if(!window.google?.accounts?.oauth2){
@@ -18,6 +18,7 @@ async function connectCalendar(){
 async function calendarRequest(path='',method='GET',body,etag){
  if(!calendarToken||Date.now()>=calendarExpiry){calendarDisconnect();throw Error('Session expired. Reconnect Calendar.')}
  const r=await fetch(calendarEndpoint+path,{method,headers:{Authorization:'Bearer '+calendarToken,'Content-Type':'application/json',...(etag?{'If-Match':etag}:{})},body:body?JSON.stringify(body):undefined});
+if(r.status===401){calendarDisconnect();if(typeof toast==='function')toast('Calendar session expired. Reconnect in Profile.');throw Error('Calendar session expired. Reconnect in Profile.')}
  if(!r.ok){const error=Error('Google Calendar '+r.status+(r.status===412?' · event edited remotely. Review it before retrying.':''));error.status=r.status;throw error}
  return r.status===204?null:r.json();
 }
@@ -26,6 +27,7 @@ function eventBody(x){
  return {summary:x.title,description:x.notes||'',colorId:String(1+Math.max(0,db.categories.findIndex(c=>c.id===x.categoryId))%11),start:start?{dateTime:start.toISOString()}:{date:x.date},end:start?{dateTime:new Date(+start+(Number(x.duration)||30)*60000).toISOString()}:{date:dateOffset(x.date,1)}};
 }
 function calendarLinks(){db.calendarLinks??={};return db.calendarLinks[calendarAccount]??={}}
+function sameCalendarEvent(e,b){return e.status!=='cancelled'&&e.summary===b.summary&&(e.description||'')===(b.description||'')&&String(e.colorId||'')===String(b.colorId||'')&&['start','end'].every(k=>b[k].date?e[k]?.date===b[k].date:!!e[k]?.dateTime&&Date.parse(e[k].dateTime)===Date.parse(b[k].dateTime))}
 async function syncCalendar(auto=false){
  const links=calendarLinks(),list=db.items.filter(x=>x.date&&!x.googleSource&&(!db.calendarTasksOnly||x.type==='task'));
  const deleted=Object.keys(links).filter(id=>!db.items.some(x=>x.id===id));
@@ -39,7 +41,7 @@ async function syncCalendar(auto=false){
   if(old)event=await calendarRequest('/'+old.id,'PATCH',body,old.etag);
   else{
    try{event=await calendarRequest('','POST',{...body,id})}
-   catch(e){if(e.status!==409)throw e;event=await calendarRequest('/'+id);if(event.status==='cancelled'||event.summary!==body.summary)throw Error('Export ID conflict. Review Google Calendar.');}
+   catch(e){if(e.status!==409)throw e;event=await calendarRequest('/'+id);if(!sameCalendarEvent(event,body))throw Error('Export ID conflict. Review Google Calendar.');}
   }
   links[x.id]={id:event.id,etag:event.etag,signature};save();count++;
  }

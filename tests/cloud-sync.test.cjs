@@ -1,0 +1,24 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const data=new Map();
+const localStorage={getItem:k=>data.has(k)?data.get(k):null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+const ctx={window:{studyflowConfig:{},addEventListener(){}},localStorage,setInterval(){},setTimeout(){},clearTimeout(){},navigator:{onLine:true},document:{hidden:false,getElementById(){return null}}};
+vm.createContext(ctx);vm.runInContext(fs.readFileSync('cloud.js','utf8'),ctx);
+vm.runInContext("safeAuthStorage.setItem('auth',JSON.stringify({access_token:'session',provider_token:'google',provider_refresh_token:'refresh'}))",ctx);
+assert.deepEqual(JSON.parse(data.get('auth')),{access_token:'session'});
+assert.equal(vm.runInContext('freshGoogleToken',ctx),'google');
+data.set('legacy',JSON.stringify({access_token:'session',provider_token:'old',provider_refresh_token:'old-refresh'}));
+vm.runInContext("safeAuthStorage.getItem('legacy')",ctx);
+assert.deepEqual(JSON.parse(data.get('legacy')),{access_token:'session'});
+ctx.base={items:[{id:'a',title:'A',notes:'old'}],categories:[],notes:[]};
+ctx.local={items:[{id:'a',title:'L',notes:'old'}],categories:[],notes:[]};
+ctx.remote={items:[{id:'a',title:'A',notes:'R'}],categories:[],notes:[]};
+const merged=JSON.parse(JSON.stringify(vm.runInContext('mergeData(base,local,remote)',ctx)));
+assert.deepEqual(merged.items,[{id:'a',title:'L',notes:'R'}]);
+ctx.remote.items[0].title='R';
+assert.throws(()=>vm.runInContext('mergeData(base,local,remote)',ctx),/Conflicting edits/);
+console.log('Mock auth storage and cross-device merge tests passed');
+let row=null;
+const copy=x=>x==null?x:JSON.parse(JSON.stringify(x));
+const table={select(){return {eq(){return {maybeSingle:async()=>({data:copy(row),error:null})}}}},update(v){let rev;return {eq(k,x){if(k==='revision')rev=x;return this},select(){return {single:async()=>{if(!row||row.revision!==rev)return {error:Error('revision changed')};row=copy(v);return {data:{revision:row.revision},error:null}}}}}},insert(v){return {select(){return {single:async()=>{if(row)return {error:Error('exists')};row=copy(v);return {data:{revision:row.revision},error:null}}}}}}};
+function device(items){const store=new Map();const s={window:{studyflowConfig:{},addEventListener(){}},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},setInterval(){},setTimeout(){},clearTimeout(){},navigator:{onLine:true},$(){return null},KEY:'sf',db:{items:copy(items),categories:[],notes:[]},state:{screen:'intro',modal:false},validateBackup(){},render(){},structuredClone,client:{from(){return table}}};vm.createContext(s);vm.runInContext(fs.readFileSync('cloud.js','utf8'),s);vm.runInContext("cloudUser={id:'u'};cloudClient=client",s);return s}
+(async()=>{const a=device([{id:'a',title:'A'}]),b=device([{id:'b',title:'B'}]);await vm.runInContext('cloudSync()',a);await vm.runInContext('cloudSync()',b);assert.deepEqual(row.payload.items.map(x=>x.id).sort(),['a','b']);await vm.runInContext('cloudSync()',a);assert.equal(a.db.items.length,2);a.db.items.find(x=>x.id==='a').title='from A';b.db.items.find(x=>x.id==='a').title='from B';await vm.runInContext('cloudSync()',a);await vm.runInContext('cloudSync()',b);assert.equal(row.payload.items.find(x=>x.id==='a').title,'from A');assert.equal(b.db.items.find(x=>x.id==='a').title,'from B');assert.ok(vm.runInContext('conflictCopy',b));console.log('Mock two-device sync and conflict tests passed')})().catch(e=>{console.error(e);process.exitCode=1});

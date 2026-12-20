@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>StudyFlow sign-in smoke test</title></head><body>
+<h1>StudyFlow sign-in smoke test</h1><p>No workspace or Calendar writes in this test.</p>>
+<p id="cloud-status">Waiting for sign-in</p><p id="calendar-status">Calendar token not verified</p>
+<script>const KEY='smoke';let state={screen:'intro',modal:false},db={};function $(s){return document.querySelector(s)}function render(){}</script>
+<script src="/config.js"></script><script src="/gcal.js"></script><script src="/cloud.js"></script>
+<script>
+cloudSync=async()=>{cloudStatus('Device session obtained; no workspace sync in this test.')};
+autoCalendarAfterCloud=()=>{};
+const realVerify=useLoginCalendarToken;useLoginCalendarToken=async(t,u)=>{await realVerify(t,u);calendarStatus('Google token captured and account matched; no Calendar writes.')};
+const realPage=showLoginPage;showLoginPage=()=>{realPage();document.querySelector('#sync-login h1').textContent='Sign-in test';document.querySelector('#sync-login p').textContent='This test verifies login only; no workspace or Calendar writes.'};
+</script></body></html>

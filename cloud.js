@@ -23,7 +23,7 @@ async function initCloud(){
  if(state.screen==='profile'&&!state.modal)render();
  }catch(e){cloudStatus('Connection unavailable. Local changes retained. '+e.message)}finally{if(!cloudUser||typeof calendarToken==='undefined'||!calendarToken)showLoginPage()}
 }
-async function connectCloud(){if(!cloudClient)return cloudStatus('Connection unavailable. Reload when online.');const {error}=await cloudClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,scopes:'https://www.googleapis.com/auth/calendar.events',queryParams:{prompt:'select_account'}}});if(error)cloudStatus(error.message)}
+async function connectCloud(){if(!cloudClient)return cloudStatus('Connection unavailable. Reload when online.');const {error}=await cloudClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,scopes:'https://www.googleapis.com/auth/calendar.events.owned',queryParams:{prompt:'select_account'}}});if(error)cloudStatus(error.message)}
 async function disconnectCloud(){if(cloudClient)await cloudClient.auth.signOut({scope:'local'});cloudUser=null;cloudStatus('Disconnected. Local copy retained.');render()}
 function queueCloud(){if(!cloudUser)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudSync,1200)}
 const equalData=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -44,6 +44,7 @@ function mergeData(base,local,remote,path='workspace'){
 }
 async function cloudSync(){
  if(cloudBusy||!cloudUser)return;
+ if(typeof calendarBusy!=='undefined'&&calendarBusy){queueCloud();return}
  if(!navigator.onLine)return cloudStatus('Offline · changes saved on device');
  cloudBusy=true;
  const userId=cloudUser.id, key=KEY+'-anchor-'+userId, table=cloudClient.from('studyflow_snapshots');
