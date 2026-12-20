@@ -108,3 +108,7 @@ function upsertCalendarEvent(e){
   }
   calendarStatus('Deleted '+previews.length+' old exports.');
  }
+
+function googleCloudSub(user){return user?.identities?.find(i=>i.provider==='google')?.identity_data?.sub||user?.user_metadata?.provider_id||null}
+async function useLoginCalendarToken(token,user){const expected=googleCloudSub(user);if(!expected)throw Error('Cannot verify the Google account');const r=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('Google identity check failed');const info=await r.json();if(info.sub!==expected)throw Error('Calendar and device accounts do not match');calendarToken=token;calendarAccount=info.sub;calendarExpiry=Date.now()+45*60*1000;calendarStatus('Connected - '+(info.email||'Google account'))}
+let autoCalendarTimer;function autoCalendarAfterCloud(){if(!calendarToken||!cloudUser||!googleCloudSub(cloudUser)||calendarAccount!==googleCloudSub(cloudUser)||document.hidden)return;if(Date.now()>=calendarExpiry){calendarToken=null;calendarAccount=null;calendarStatus('Calendar session expired. Reconnect in Profile.');if(typeof toast==='function')toast('Calendar session expired. Reconnect in Profile.');return}clearTimeout(autoCalendarTimer);autoCalendarTimer=setTimeout(()=>{if(calendarToken&&cloudUser&&!calendarBusy&&!document.hidden&&calendarAccount===googleCloudSub(cloudUser)&&Date.now()<calendarExpiry)calendarRun(()=>syncCalendar(true))},250)}
