@@ -1,6 +1,7 @@
 const cloudConfig=window.studyflowConfig;
 let conflictCopy;
 let cloudClient,cloudUser,cloudBusy=false,cloudMessage='Local workspace',cloudTimer;
+let freshGoogleToken=null;const safeAuthStorage={getItem(k){const v=localStorage.getItem(k);try{const x=JSON.parse(v);if(x&&typeof x==='object'&&(x.provider_token||x.provider_refresh_token)){delete x.provider_token;delete x.provider_refresh_token;const clean=JSON.stringify(x);localStorage.setItem(k,clean);return clean}}catch{}return v},setItem(k,v){try{const x=JSON.parse(v);if(x&&typeof x==='object'){if(x.provider_token)freshGoogleToken=x.provider_token;delete x.provider_token;delete x.provider_refresh_token;v=JSON.stringify(x)}}catch{}localStorage.setItem(k,v)},removeItem(k){localStorage.removeItem(k)}};
 function cloudPanel(){
  const configured=cloudConfig.supabaseUrl&&cloudConfig.supabasePublishableKey;
  return `<section class="card"><h2>Device sync</h2><p id="cloud-status" role="status">${esc(cloudMessage)}</p>${conflictCopy&&cloudUser?'<button class="secondary" onclick="resolveCloudConflict()">Review conflicting copies</button>':''}${configured?(cloudUser?'<button class="secondary" onclick="cloudSync()">Sync now</button> <button class="secondary" onclick="disconnectCloud()">Disconnect</button>':'<button class="primary" onclick="connectCloud()">Connect Google account</button>'):'<p>Local mode. Configure the Supabase project to enable device sync.</p>'}</section>`;
@@ -10,19 +11,19 @@ async function initCloud(){
  if(!cloudConfig.supabaseUrl||!cloudConfig.supabasePublishableKey)return;
  try{
  const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/+esm');
- cloudClient=createClient(cloudConfig.supabaseUrl,cloudConfig.supabasePublishableKey,{auth:{flowType:'pkce'}});
+ cloudClient=createClient(cloudConfig.supabaseUrl,cloudConfig.supabasePublishableKey,{auth:{flowType:'pkce',storage:safeAuthStorage}});
  const {data,error}=await cloudClient.auth.getSession();if(error)throw error;
  cloudUser=data.session?.user;
  if(cloudUser){
    const owner=localStorage.getItem(KEY+'-owner');
    if(owner&&owner!==cloudUser.id){await disconnectCloud();return cloudStatus('This device workspace belongs to another account.')}
    if(!owner&&!confirm('Link the local workspace to '+cloudUser.email+' and synchronize it?')){await disconnectCloud();return}
-   localStorage.setItem(KEY+'-owner',cloudUser.id);await cloudSync();
+   localStorage.setItem(KEY+'-owner',cloudUser.id);if(freshGoogleToken&&typeof useLoginCalendarToken==='function'){try{await useLoginCalendarToken(freshGoogleToken,cloudUser)}catch(e){calendarStatus('Calendar login failed: '+e.message)}finally{freshGoogleToken=null}}await cloudSync();
  }
  if(state.screen==='profile'&&!state.modal)render();
- }catch(e){cloudStatus('Connection unavailable. Local changes retained. '+e.message)}
+ }catch(e){cloudStatus('Connection unavailable. Local changes retained. '+e.message)}finally{if(!cloudUser||typeof calendarToken==='undefined'||!calendarToken)showLoginPage()}
 }
-async function connectCloud(){if(!cloudClient)return cloudStatus('Connection unavailable. Reload when online.');const {error}=await cloudClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});if(error)cloudStatus(error.message)}
+async function connectCloud(){if(!cloudClient)return cloudStatus('Connection unavailable. Reload when online.');const {error}=await cloudClient.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,scopes:'https://www.googleapis.com/auth/calendar.events',queryParams:{prompt:'select_account'}}});if(error)cloudStatus(error.message)}
 async function disconnectCloud(){if(cloudClient)await cloudClient.auth.signOut({scope:'local'});cloudUser=null;cloudStatus('Disconnected. Local copy retained.');render()}
 function queueCloud(){if(!cloudUser)return;clearTimeout(cloudTimer);cloudTimer=setTimeout(cloudSync,1200)}
 const equalData=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -65,6 +66,7 @@ async function cloudSync(){
  if(!equalData(before,db)){localStorage.setItem(key,JSON.stringify(before));queueCloud();return}
  localStorage.setItem(KEY,JSON.stringify(merged));localStorage.setItem(key,JSON.stringify(merged));db=merged;
  cloudStatus('Synced at '+new Date().toLocaleTimeString());if(!state.modal&&state.screen!=='intro'&&!equalData(before,merged))render();
+  if(typeof autoCalendarAfterCloud==='function')autoCalendarAfterCloud();
  }catch(e){cloudStatus('Sync paused · '+e.message)}finally{cloudBusy=false}
 }
 window.addEventListener('online',queueCloud);
@@ -82,3 +84,5 @@ async function resolveCloudConflict(){
  conflictCopy=null;render();await cloudSync();
  }catch(e){cloudStatus('Recovery paused · '+e.message)}
 }
+
+ function showLoginPage(){if(document.getElementById('sync-login'))return;const el=document.createElement('div');el.id='sync-login';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.style.cssText='position:fixed;inset:0;z-index:9999;background:#08090d;color:#f8f8fa;display:grid;place-items:center;padding:24px';el.innerHTML='<section style="max-width:480px;background:#131419;padding:32px;border-radius:18px"><h1>Welcome to StudyFlow</h1><p>Sign in with Google to sync across devices and export dated StudyFlow activities to your primary Calendar. Sync creates and updates events; it never deletes them.</p><p>Calendar access expires. Sign in again when prompted. Sync runs while StudyFlow is open.</p><button class="primary" id="sync-sign-in">Continue with Google</button> <button class="secondary" id="sync-local"></button><p id="sync-login-status" role="status"></p></section>';document.body.appendChild(el);el.querySelector('#sync-local').textContent=cloudUser?'Continue without Calendar':'Continue locally';el.querySelector('#sync-local').onclick=()=>el.remove();el.querySelector('#sync-sign-in').onclick=async()=>{try{await connectCloud()}catch(e){cloudStatus(e.message)}el.querySelector('#sync-login-status').textContent=cloudMessage};el.querySelector('#sync-login-status').textContent=cloudMessage;el.querySelector('#sync-sign-in').focus()}
